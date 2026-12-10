@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Live Traffic — Aegis{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <div class="page-title">Live Traffic Log</div>
+    <div class="page-sub">Real-time packet inspection and AI classification</div>
+  </div>
+  <button class="btn btn-outline" onclick="handleDownload()" id="dl-btn">⬇ Export CSV</button>
+</div>
+
+<div class="card">
+  <div class="filter-bar">
+    <div class="filter-group">
+      <button class="filter-btn active" data-f="all" onclick="setFilter('all',this)">All</button>
+      <button class="filter-btn" data-f="safe" onclick="setFilter('safe',this)">Safe</button>
+      <button class="filter-btn" data-f="suspicious" onclick="setFilter('suspicious',this)">Suspicious</button>
+      <button class="filter-btn" data-f="attack" onclick="setFilter('attack',this)">Attack</button>
+    </div>
+    <span id="count-label" style="font-size:12px;color:var(--muted);font-family:var(--mono);"></span>
+  </div>
+  <div class="card-body-0 table-wrap">
+    <table>
+      <thead><tr>
+        <th>Timestamp</th><th>Source IP</th><th>Protocol</th><th>Req/s</th><th>Packet Size</th><th>Status</th><th class="td-right">Confidence</th>
+      </tr></thead>
+      <tbody id="log-tbody">
+        <tr class="empty-row"><td colspan="7">Initializing data stream...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+let _filter = 'all';
+let _allLogs = [];
+
+function setFilter(f, el) {
+  _filter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b.dataset.f === f));
+  renderLogs();
+}
+
+function renderLogs() {
+  const filtered = _filter === 'all' ? _allLogs : _allLogs.filter(l => l.status === _filter);
+  const tbody = document.getElementById('log-tbody');
+  document.getElementById('count-label').textContent = `${filtered.length} / ${_allLogs.length} packets`;
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="7">No packets matching criteria.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = filtered.map(l => `
+    <tr style="${l.isBlocked ? 'opacity:0.6;' : ''}">
+      <td class="td-muted td-mono" style="font-size:11px;">${fmtTime(l.timestamp)}</td>
+      <td class="td-ip">${l.ip}${l.isBlocked ? ' <span class="badge badge-attack" style="font-size:9px;padding:1px 5px;">BLK</span>' : ''}</td>
+      <td><span class="badge badge-outline">${l.protocol}</span></td>
+      <td class="td-mono">${l.requestRate.toFixed(1)}/s</td>
+      <td class="td-mono">${fmtBytes(l.packetSize)}</td>
+      <td>${badge(l.status)}</td>
+      <td class="td-right td-mono" style="color:${l.confidence > 90 ? 'var(--primary)' : 'var(--muted)'};">${l.confidence.toFixed(1)}%</td>
+    </tr>`).join('');
+}
+
+async function refresh() {
+  try {
+    const d = await api('/api/ddos/logs?limit=100');
+    _allLogs = d.logs || [];
+    renderLogs();
+  } catch(e) { console.error(e); }
+}
+
+async function handleDownload() {
+  const btn = document.getElementById('dl-btn');
+  btn.disabled = true; btn.textContent = 'Exporting...';
+  try {
+    const r = await fetch('/api/ddos/logs/download');
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `aegis_traffic_${Date.now()}.csv`; a.click();
+    URL.revokeObjectURL(url);
+    showToast('Export Complete', 'Traffic logs saved as CSV.', 'var(--primary)');
+  } catch(e) { showToast('Export Failed', e.message, 'var(--destructive)'); }
+  btn.disabled = false; btn.textContent = '⬇ Export CSV';
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+{% endblock %}

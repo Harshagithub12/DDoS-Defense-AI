@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Security Alerts — Aegis{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <div class="page-title">Security Alerts</div>
+    <div class="page-sub">Automated threat detection notifications</div>
+  </div>
+  <span id="alert-count" style="font-size:13px;color:var(--muted);font-family:var(--mono);"></span>
+</div>
+
+<div id="alert-loading" style="height:200px;display:flex;align-items:center;justify-content:center;">
+  <span style="font-family:var(--mono);color:var(--primary);animation:pulse 1s infinite;">SCANNING ALERTS...</span>
+</div>
+
+<div class="alert-list" id="alert-list" style="display:none;"></div>
+<div id="alert-empty" style="display:none;">
+  <div class="card">
+    <div class="card-body" style="height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:var(--muted);">
+      <div style="font-size:48px;opacity:0.2;">🛡</div>
+      <p style="font-family:var(--mono);">No active security alerts.</p>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+const SEV_ICON = { critical: '🚨', high: '⚠', medium: '⚡', low: 'ℹ' };
+const SEV_CLASS = { critical: 'critical', high: 'high', medium: 'medium', low: 'low' };
+
+async function refresh() {
+  try {
+    const d = await api('/api/ddos/alerts?limit=50');
+    const alerts = d.alerts || [];
+    document.getElementById('alert-loading').style.display = 'none';
+
+    const countEl = document.getElementById('alert-count');
+    countEl.textContent = `${alerts.length} alert${alerts.length !== 1 ? 's' : ''}`;
+
+    if (!alerts.length) {
+      document.getElementById('alert-list').style.display = 'none';
+      document.getElementById('alert-empty').style.display = 'block';
+      return;
+    }
+    document.getElementById('alert-empty').style.display = 'none';
+    document.getElementById('alert-list').style.display = 'flex';
+    document.getElementById('alert-list').innerHTML = alerts.map(a => `
+      <div class="alert-card ${SEV_CLASS[a.severity] || 'low'}">
+        <div class="alert-icon">${SEV_ICON[a.severity] || 'ℹ'}</div>
+        <div class="alert-body">
+          <div class="alert-meta">
+            ${badge(a.severity)}
+            <span style="font-size:12px;font-family:var(--mono);color:var(--muted);">${fmtDateTime(a.timestamp)}</span>
+            <span class="badge badge-outline" style="margin-left:auto;">Target: ${a.ip}</span>
+          </div>
+          <div class="alert-type">${a.type}</div>
+          <div class="alert-msg">${a.message}</div>
+        </div>
+        <div class="alert-conf">
+          <div class="conf-label">AI Confidence</div>
+          <div class="conf-val">${a.confidence.toFixed(0)}%</div>
+        </div>
+      </div>`).join('');
+  } catch(e) { console.error(e); }
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+{% endblock %}

@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Blocked IPs — Aegis{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <div class="page-title">Firewall Blocklist</div>
+    <div class="page-sub">IPs mitigated automatically by the AI engine</div>
+  </div>
+  <button id="clear-btn" class="btn btn-danger" onclick="clearAll()" disabled>🗑 Purge Blocklist</button>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">Active Mitigation <span id="total-count" style="color:var(--muted);font-weight:400;">(0)</span></div>
+    <div class="card-desc">Network requests from these addresses are being dropped at the edge.</div>
+  </div>
+  <div class="card-body-0 table-wrap">
+    <table>
+      <thead><tr>
+        <th>IP Address</th><th>Blocked At</th><th>Reason</th><th>Attack Count</th><th class="td-right">Action</th>
+      </tr></thead>
+      <tbody id="blocked-tbody">
+        <tr class="empty-row"><td colspan="5">Loading firewall rules...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+let _hasBlocked = false;
+
+async function refresh() {
+  try {
+    const d = await api('/api/ddos/blocked');
+    const list = d.blockedIPs || [];
+    _hasBlocked = list.length > 0;
+    document.getElementById('clear-btn').disabled = !_hasBlocked;
+    document.getElementById('total-count').textContent = `(${d.total})`;
+    const tbody = document.getElementById('blocked-tbody');
+    if (!list.length) {
+      tbody.innerHTML = '<tr class="empty-row"><td colspan="5">🛡 No IPs currently blocked.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list.map(r => `
+      <tr>
+        <td class="td-ip" style="color:var(--destructive);">${r.ip}</td>
+        <td class="td-muted td-mono">${fmtDateTime(r.blockedAt)}</td>
+        <td style="font-size:12px;color:var(--muted);max-width:300px;">${r.reason}</td>
+        <td class="td-mono">${r.attackCount.toLocaleString()}</td>
+        <td class="td-right"><button class="btn btn-outline btn-sm" onclick="unblock('${r.ip}')">🔓 Unblock</button></td>
+      </tr>`).join('');
+  } catch(e) { console.error(e); }
+}
+
+async function unblock(ip) {
+  try {
+    await apiDelete(`/api/ddos/blocked/${ip}`);
+    showToast('IP Unblocked', `${ip} removed from blocklist.`, 'var(--primary)');
+    refresh();
+  } catch(e) { showToast('Error', e.message, 'var(--destructive)'); }
+}
+
+async function clearAll() {
+  if (!confirm('Are you sure you want to unblock ALL IPs? This could expose the system to previous attackers.')) return;
+  try {
+    await apiDelete('/api/ddos/blocked');
+    showToast('Firewall Updated', 'All IPs have been unblocked.', 'var(--primary)');
+    refresh();
+  } catch(e) { showToast('Error', e.message, 'var(--destructive)'); }
+}
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+{% endblock %}
